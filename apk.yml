@@ -1,0 +1,44 @@
+name: build-shop-apks
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: apk-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Cache android tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/android/bt
+            ~/android/platform
+          key: android-bt34-plat34-v2
+      - name: Install android tools
+        run: |
+          mkdir -p "$HOME/android/bt" "$HOME/android/platform"
+          if [ ! -d "$HOME/android/bt/android-14" ]; then
+            curl -sSL -o /tmp/bt.zip https://dl.google.com/android/repository/build-tools_r34-linux.zip
+            unzip -q -o /tmp/bt.zip -d "$HOME/android/bt"
+            curl -sSL -o /tmp/p.zip https://dl.google.com/android/repository/platform-34-ext7_r03.zip
+            unzip -q -o /tmp/p.zip -d "$HOME/android/platform"
+          fi
+      - name: Fetch signing keystore
+        env:
+          BUILD_TOKEN: ${{ secrets.BUILD_TOKEN }}
+        run: |
+          curl -sS -H "x-build-token: $BUILD_TOKEN" -o "$RUNNER_TEMP/ks.jks" https://sijil-pro.yaqeen-studio.workers.dev/api/build/asset/keystore.jks
+          test -s "$RUNNER_TEMP/ks.jks"
+      - name: Build pending shop APKs
+        env:
+          BUILD_TOKEN: ${{ secrets.BUILD_TOKEN }}
+          KS_PASS: ${{ secrets.KS_PASS }}
+        run: |
+          curl -sS -o /tmp/ci.sh https://sijil-pro.yaqeen-studio.workers.dev/ci.sh
+          bash /tmp/ci.sh
