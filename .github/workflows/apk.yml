@@ -11,24 +11,19 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
-      - name: Cache android tools
+      - name: Checkout build script
+        uses: actions/checkout@v4
+      - name: Cache gradle
         uses: actions/cache@v4
         with:
           path: |
-            ~/android/bt
-            ~/android/platform
-          key: android-bt34-plat34-v2
-      - name: Install android tools
-        run: |
-          mkdir -p "$HOME/android/bt" "$HOME/android/platform"
-          if [ ! -d "$HOME/android/bt/android-14" ]; then
-            curl -sSL -o /tmp/bt.zip https://dl.google.com/android/repository/build-tools_r34-linux.zip
-            unzip -q -o /tmp/bt.zip -d "$HOME/android/bt"
-            curl -sSL -o /tmp/p.zip https://dl.google.com/android/repository/platform-34-ext7_r03.zip
-            unzip -q -o /tmp/p.zip -d "$HOME/android/platform"
-          fi
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.sijil-gradle
+          key: gradle-8.7-${{ hashFiles('ci.sh') }}
+          restore-keys: gradle-8.7-
       - name: Fetch signing keystore
         env:
           BUILD_TOKEN: ${{ secrets.BUILD_TOKEN }}
@@ -39,6 +34,4 @@ jobs:
         env:
           BUILD_TOKEN: ${{ secrets.BUILD_TOKEN }}
           KS_PASS: ${{ secrets.KS_PASS }}
-        run: |
-          curl -sS -o /tmp/ci.sh https://sijil-pro.yaqeen-studio.workers.dev/ci.sh
-          bash /tmp/ci.sh
+        run: bash ci.sh
