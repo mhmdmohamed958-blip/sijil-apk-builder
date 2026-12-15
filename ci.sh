@@ -11,6 +11,14 @@ VC=$(printf '%s' "$VERJSON" | sed -n 's/.*"buildVersionCode":\([0-9]*\).*/\1/p')
 [ -z "$VC" ] && VC=$(printf '%s' "$VERJSON" | sed -n 's/.*"versionCode":\([0-9]*\).*/\1/p')
 VC=${VC:-2}
 
+if [ -n "${JAVA_HOME:-}" ] && "$JAVA_HOME/bin/java" -version 2>&1 | grep -q '"17'; then
+  :
+else
+  for j in /usr/lib/jvm/*17* /usr/lib/jvm/*-17-*; do
+    if [ -x "$j/bin/java" ]; then export JAVA_HOME="$j"; break; fi
+  done
+fi
+[ -n "${JAVA_HOME:-}" ] && export PATH="$JAVA_HOME/bin:$PATH"
 echo "versionCode: $VC"
 echo "java: $(java -version 2>&1 | head -1)"
 
@@ -647,13 +655,6 @@ public class SijilFcmService extends FirebaseMessagingService {
 }
 JAVAF
 
-  VC="$VC" python3 - "$A/java/pro/sijil/app/MainActivity.java" "$A/java/pro/sijil/app/ApkProvider.java" "$A/java/pro/sijil/app/SijilFcmService.java" "$PKG" "$URL" <<'PYPATCH'
-import sys, os
-for f in sys.argv[1:4]:
-    s = open(f).read().replace('PKGNAME', sys.argv[4]).replace('APPURL', sys.argv[5]).replace('APPVER', os.environ.get('VC', '0'))
-    open(f, 'w').write(s)
-PYPATCH
-
 
 
   cat > "$A/java/pro/sijil/app/ApkProvider.java" <<'JAVAP'
@@ -722,6 +723,17 @@ public class ApkProvider extends ContentProvider {
     }
 }
 JAVAP
+
+  if ! VC="$VC" python3 - "$A/java/pro/sijil/app/MainActivity.java" "$A/java/pro/sijil/app/ApkProvider.java" "$A/java/pro/sijil/app/SijilFcmService.java" "$PKG" "$URL" <<'PYPATCH'
+import sys, os
+for f in sys.argv[1:4]:
+    s = open(f).read().replace('PKGNAME', sys.argv[4]).replace('APPURL', sys.argv[5]).replace('APPVER', os.environ.get('VC', '0'))
+    open(f, 'w').write(s)
+PYPATCH
+  then
+    fail_job "فشل تجهيز ملفات الكود" "$ID"
+    continue
+  fi
   cat > "$P/settings.gradle" <<'GRL'
 dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
@@ -749,8 +761,8 @@ org.gradle.daemon=false
 GRL
 
   # إعدادات فايربيز: بتتحمّل من السيرفر لو موجودة، ولو مش موجودة البناء بيكمل عادي من غير Push
-  curl -sS -H "x-build-token: $BT" -o "$P/app/google-services.json" "$URL/api/build/asset/google-services.json" || true
-  if [ ! -s "$P/app/google-services.json" ] || ! head -c 1 "$P/app/google-services.json" | grep -q '{'; then
+  GSC=$(curl -sS -o "$P/app/google-services.json" -w '%{http_code}' -H "x-build-token: $BT" "$URL/api/build/asset/google-services.json" || echo 000)
+  if [ "$GSC" != "200" ] || ! grep -q '"project_info"' "$P/app/google-services.json" 2>/dev/null; then
     rm -f "$P/app/google-services.json"
     echo "no google-services.json — building without firebase config"
   else
